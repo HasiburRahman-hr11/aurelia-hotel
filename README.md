@@ -16,22 +16,22 @@ A complete, production-ready cinematic scroll-driven 3D luxury hotel experience 
 
 ---
 
-## Quick Start (Local Development Mode)
+## Zero-Env Frontend Mode (Vercel Ready)
 
-AURELIA runs immediately out of the box with its built-in persistent local JSON database (`.aurelia-local-db.json`) when Supabase env vars are not configured.
+AURELIA now runs **100% in the browser** with zero required environment variables (no Supabase or Stripe keys needed to deploy on Vercel). All rooms, bookings, availability checks, authentication sessions, guest profiles, and admin changes persist in `localStorage` via [`src/lib/client-store.ts`](./src/lib/client-store.ts), structured cleanly so you can swap it for a MongoDB / Express MERN backend later.
+
+### Deploy to Vercel
+
+1. Push this repo to GitHub.
+2. Import it in **Vercel** (Next.js auto-detected).
+3. Leave **Environment Variables empty** and click **Deploy**.
+
+### Local Quick Start
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Copy environment template
-cp .env.example .env.local
-
-# 3. Run typecheck and automated tests
 npm run typecheck
 npm test
-
-# 4. Build and start production server
 npm run build
 npm start
 ```

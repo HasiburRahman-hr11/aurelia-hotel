@@ -15,6 +15,11 @@ import {
   Loader2,
   ShieldCheck,
 } from "lucide-react";
+import {
+  clientCheckAvailability,
+  clientCreateBooking,
+  clientGetCurrentUser,
+} from "@/lib/client-store";
 import { useBookingStore } from "@/store/booking-store";
 import {
   calculateBookingPricing,
@@ -82,24 +87,18 @@ export function BookingEngine({
 
   // Pre-fill guest email/name if authenticated
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d?.user) return;
-        const curr = guestForm.getValues();
-        if (!curr.email && d.user.email) guestForm.setValue("email", d.user.email);
-        if (!curr.full_name && d.user.full_name)
-          guestForm.setValue("full_name", d.user.full_name);
-        if (!curr.phone && d.user.phone) guestForm.setValue("phone", d.user.phone);
-        if (!curr.country && d.user.country)
-          guestForm.setValue("country", d.user.country);
-      })
-      .catch(() => {});
+    const user = clientGetCurrentUser();
+    if (!user) return;
+    const curr = guestForm.getValues();
+    if (!curr.email && user.email) guestForm.setValue("email", user.email);
+    if (!curr.full_name && user.full_name) guestForm.setValue("full_name", user.full_name);
+    if (!curr.phone && user.phone) guestForm.setValue("phone", user.phone);
+    if (!curr.country && user.country) guestForm.setValue("country", user.country);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Check database availability whenever dates / guests change
-  const checkAvailability = async () => {
+  // Check browser-storage availability whenever dates / guests change
+  const checkAvailability = () => {
     const check = validateStayDates(checkIn, checkOut);
     if (!check.valid) {
       setAvailError(check.error);
@@ -110,25 +109,22 @@ export function BookingEngine({
     setLoadingAvail(true);
     setAvailError(null);
     try {
-      const qs = new URLSearchParams({
+      const data = clientCheckAvailability({
         checkIn,
         checkOut,
-        adults: String(adults),
-        children: String(children),
-        roomsCount: String(roomsCount),
+        adults,
+        children,
+        roomsCount,
       });
-      const res = await fetch(`/api/availability?${qs.toString()}`);
-      const data = await res.json();
-      if (!res.ok) {
-        setAvailError(data.error || "Unable to check availability.");
+      if (data.error) {
+        setAvailError(data.error);
         setAvailability([]);
         return;
       }
-      const list = (data.rooms || []) as AvailabilityItem[];
+      const list = data.rooms;
       setAvailability(list);
       if (data.services) setServices(data.services);
 
-      // Handle preselected room slug from URL
       if (preselectedSlug) {
         const match = list.find((item) => item.room.slug === preselectedSlug);
         if (match && match.is_available) {
@@ -146,8 +142,6 @@ export function BookingEngine({
         const firstAvail = list.find((i) => i.is_available);
         if (firstAvail) selectRoom(firstAvail.room.id, firstAvail.room.slug);
       }
-    } catch {
-      setAvailError("Network error while checking room availability.");
     } finally {
       setLoadingAvail(false);
     }
@@ -209,49 +203,28 @@ export function BookingEngine({
     setSubmitError(null);
 
     try {
-      const res = await fetch("/api/bookings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          room_id: selectedRoomItem.room.id,
-          check_in: checkIn,
-          check_out: checkOut,
-          adults,
-          children,
-          rooms_count: roomsCount,
-          service_ids: selectedServiceIds,
-          payment_method: paymentMethod,
-          guest: guestValues,
-        }),
+      const booking = clientCreateBooking({
+        room_id: selectedRoomItem.room.id,
+        check_in: checkIn,
+        check_out: checkOut,
+        adults,
+        children,
+        rooms_count: roomsCount,
+        service_ids: selectedServiceIds,
+        payment_method: paymentMethod,
+        guest: {
+          full_name: guestValues.full_name,
+          email: guestValues.email,
+          phone: guestValues.phone,
+          country: guestValues.country,
+          special_requests: guestValues.special_requests || "",
+        },
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setSubmitError(data.error || "Unable to complete reservation.");
-        return;
-      }
-
-      const bookingRef = data.booking.reference_code as string;
-
-      if (paymentMethod === "stripe" && stripeEnabled) {
-        const stripeRes = await fetch("/api/checkout/stripe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reference_code: bookingRef }),
-        });
-        const stripeData = await stripeRes.json();
-        if (stripeRes.ok && stripeData.url) {
-          window.location.href = stripeData.url;
-          return;
-        }
-        // Redirect to confirmation page showing pending payment state
-        router.push(`/booking/confirmation/${bookingRef}?checkout=pending`);
-        return;
-      }
-
-      router.push(`/booking/confirmation/${bookingRef}`);
-    } catch {
-      setSubmitError("Network error while finalizing your reservation.");
+      router.push(`/booking/confirmation/${booking.reference_code}`);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Unable to complete reservation."
+      );
     } finally {
       setSubmitting(false);
     }

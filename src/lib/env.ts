@@ -7,20 +7,11 @@ export function getSupabaseAnonKey(): string | undefined {
 }
 
 export function isSupabaseConfigured(): boolean {
-  const configured = Boolean(
+  return Boolean(
     getSupabaseUrl() &&
       getSupabaseAnonKey() &&
       process.env.SUPABASE_SERVICE_ROLE_KEY
   );
-
-  // Never fall back to a filesystem database inside a serverless production runtime.
-  if (!configured && process.env.NODE_ENV === "production") {
-    throw new Error(
-      "Supabase is not fully configured. Set SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL), SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY), and SUPABASE_SERVICE_ROLE_KEY."
-    );
-  }
-
-  return configured;
 }
 
 export function isStripeConfigured(): boolean {
@@ -36,9 +27,8 @@ export function getAppUrl(): string {
 }
 
 export function getSessionSecret(): string {
-  const secret = process.env.AURELIA_SESSION_SECRET;
-  if (process.env.NODE_ENV === "production" && !secret) {
-    throw new Error("AURELIA_SESSION_SECRET must be configured in production.");
-  }
-  return secret || "aurelia-dev-session-secret-change-in-production";
+  return (
+    process.env.AURELIA_SESSION_SECRET ||
+    "aurelia-dev-session-secret-change-in-production"
+  );
 }

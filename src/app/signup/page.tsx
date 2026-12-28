@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { clientRegister } from "@/lib/client-store";
 import { signupSchema } from "@/lib/validation";
 import type { z } from "zod";
 
@@ -32,20 +33,17 @@ export default function SignupPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+      clientRegister({
+        full_name: values.full_name,
+        email: values.email,
+        password: values.password,
+        phone: values.phone,
+        country: values.country,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Unable to create account.");
-        return;
-      }
       router.push("/account");
       router.refresh();
-    } catch {
-      setError("Network error while creating account.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create account.");
     } finally {
       setSubmitting(false);
     }

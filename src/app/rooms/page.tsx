@@ -1,13 +1,20 @@
+"use client";
+
 import Link from "next/link";
-import { listRooms } from "@/lib/db/repository";
-import { formatCurrency } from "@/lib/pricing";
+import { useEffect, useState } from "react";
 import { BedDouble, Eye, Maximize2, Users } from "lucide-react";
+import { clientListRooms } from "@/lib/client-store";
+import { SEED_ROOMS } from "@/lib/db/seed-data";
+import { formatCurrency } from "@/lib/pricing";
+import type { Room } from "@/lib/types";
 import { Footer } from "@/components/layout/footer";
 
-export const dynamic = "force-dynamic";
+export default function RoomsPage() {
+  const [rooms, setRooms] = useState<Room[]>(SEED_ROOMS);
 
-export default async function RoomsPage() {
-  const rooms = await listRooms();
+  useEffect(() => {
+    setRooms(clientListRooms());
+  }, []);
 
   return (
     <>

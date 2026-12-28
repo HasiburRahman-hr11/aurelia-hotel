@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { clientLogin } from "@/lib/client-store";
 import { loginSchema } from "@/lib/validation";
 import type { z } from "zod";
 
@@ -25,24 +26,15 @@ export default function LoginPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Unable to sign in.");
-        return;
-      }
-      if (data.user?.roles?.includes("admin")) {
+      const user = clientLogin(values.email, values.password);
+      if (user.roles.includes("admin")) {
         router.push("/admin");
       } else {
         router.push("/account");
       }
       router.refresh();
-    } catch {
-      setError("Network error while signing in.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
       setSubmitting(false);
     }

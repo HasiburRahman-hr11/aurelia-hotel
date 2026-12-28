@@ -1,15 +1,9 @@
 import { Suspense } from "react";
-import { listHotelServices } from "@/lib/db/repository";
-import { isStripeConfigured } from "@/lib/env";
+import { SEED_SERVICES } from "@/lib/db/seed-data";
 import { BookingEngine } from "@/components/booking/booking-engine";
 import { Footer } from "@/components/layout/footer";
 
-export const dynamic = "force-dynamic";
-
-export default async function BookingPage() {
-  const services = await listHotelServices();
-  const stripeEnabled = isStripeConfigured();
-
+export default function BookingPage() {
   return (
     <>
       <div className="pt-32 pb-24 bg-[#090909] min-h-screen">
@@ -22,8 +16,8 @@ export default async function BookingPage() {
               Reserve Your Stay at Aurelia
             </h1>
             <p className="text-sm text-[#A7A29A]">
-              Live database availability, atomic booking protection, and transparent
-              server-verified pricing.
+              Live availability checking, double-booking protection, and transparent
+              dynamic pricing stored locally in your browser.
             </p>
           </header>
 
@@ -35,8 +29,8 @@ export default async function BookingPage() {
             }
           >
             <BookingEngine
-              stripeEnabled={stripeEnabled}
-              initialServices={services}
+              stripeEnabled={false}
+              initialServices={SEED_SERVICES}
             />
           </Suspense>
         </div>

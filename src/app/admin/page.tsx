@@ -10,6 +10,17 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import {
+  clientAdminCreateRoom,
+  clientAdminListBookings,
+  clientAdminListGuests,
+  clientAdminListRooms,
+  clientAdminUpdateBookingStatus,
+  clientAdminUpdateRoom,
+  clientGetAdminOverview,
+  clientGetCurrentUser,
+  type GuestSummary,
+} from "@/lib/client-store";
 import { formatCurrency } from "@/lib/pricing";
 import type {
   AdminOverviewStats,
@@ -20,16 +31,6 @@ import type {
 import { cn } from "@/lib/utils";
 
 type Tab = "overview" | "bookings" | "rooms" | "guests";
-
-interface GuestSummary {
-  email: string;
-  full_name: string;
-  phone: string;
-  country: string;
-  bookings_count: number;
-  total_spent: number;
-  last_stay: string;
-}
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -49,28 +50,22 @@ export default function AdminDashboardPage() {
   const [newRoomInventory, setNewRoomInventory] = useState("3");
   const [roomMsg, setRoomMsg] = useState<string | null>(null);
 
-  const loadAll = async () => {
+  const loadAll = () => {
     setLoading(true);
     try {
-      const ovRes = await fetch("/api/admin/overview");
-      if (ovRes.status === 401) {
+      const user = clientGetCurrentUser();
+      if (!user) {
         router.replace("/login");
         return;
       }
-      if (ovRes.status === 403) {
+      if (!user.roles.includes("admin")) {
         setUnauthorized(true);
         return;
       }
-      const [ov, bk, rm, gs] = await Promise.all([
-        ovRes.json(),
-        fetch("/api/admin/bookings").then((r) => r.json()),
-        fetch("/api/admin/rooms").then((r) => r.json()),
-        fetch("/api/admin/guests").then((r) => r.json()),
-      ]);
-      setStats(ov.stats);
-      setBookings(bk.bookings || []);
-      setRooms(rm.rooms || []);
-      setGuests(gs.guests || []);
+      setStats(clientGetAdminOverview());
+      setBookings(clientAdminListBookings());
+      setRooms(clientAdminListRooms());
+      setGuests(clientAdminListGuests());
     } finally {
       setLoading(false);
     }
@@ -81,48 +76,27 @@ export default function AdminDashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleStatusChange = async (bookingId: string, status: BookingStatus) => {
-    const res = await fetch(`/api/admin/bookings/${bookingId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    const data = await res.json();
-    if (res.ok && data.booking) {
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? data.booking : b))
-      );
-      loadAll();
-    }
+  const handleStatusChange = (bookingId: string, status: BookingStatus) => {
+    const updated = clientAdminUpdateBookingStatus(bookingId, status);
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? updated : b))
+    );
+    setStats(clientGetAdminOverview());
   };
 
-  const handleToggleRoom = async (room: Room) => {
-    const res = await fetch(`/api/admin/rooms/${room.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ is_active: !room.is_active }),
-    });
-    const data = await res.json();
-    if (res.ok && data.room) {
-      setRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
-    }
+  const handleToggleRoom = (room: Room) => {
+    const updated = clientAdminUpdateRoom(room.id, { is_active: !room.is_active });
+    setRooms((prev) => prev.map((r) => (r.id === room.id ? updated : r)));
   };
 
-  const handleUpdateRoomPrice = async (room: Room, price: number) => {
+  const handleUpdateRoomPrice = (room: Room, price: number) => {
     if (!Number.isFinite(price) || price <= 0) return;
-    const res = await fetch(`/api/admin/rooms/${room.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ price_per_night: price }),
-    });
-    const data = await res.json();
-    if (res.ok && data.room) {
-      setRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
-      setRoomMsg(`Updated ${room.name} rate to ${formatCurrency(price)}.`);
-    }
+    const updated = clientAdminUpdateRoom(room.id, { price_per_night: price });
+    setRooms((prev) => prev.map((r) => (r.id === room.id ? updated : r)));
+    setRoomMsg(`Updated ${room.name} rate to ${formatCurrency(price)}.`);
   };
 
-  const handleCreateRoom = async (e: React.FormEvent) => {
+  const handleCreateRoom = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRoomName.trim()) return;
     setRoomMsg(null);
@@ -131,10 +105,8 @@ export default function AdminDashboardPage() {
       .trim()
       .replace(/[^a-z0-9\s-]/g, "")
       .replace(/\s+/g, "-");
-    const res = await fetch("/api/admin/rooms", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      const created = clientAdminCreateRoom({
         name: newRoomName.trim(),
         slug,
         category: "executive",
@@ -151,15 +123,12 @@ export default function AdminDashboardPage() {
         floor_range: "Floors 20 – 26",
         highlights: ["Floor-to-ceiling glazing", "Private lounge"],
         is_active: true,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.room) {
-      setRooms((prev) => [...prev, data.room]);
+      });
+      setRooms((prev) => [...prev, created]);
       setNewRoomName("");
-      setRoomMsg(`Created ${data.room.name}.`);
-    } else {
-      setRoomMsg(data.error || "Failed to create room.");
+      setRoomMsg(`Created ${created.name}.`);
+    } catch (err) {
+      setRoomMsg(err instanceof Error ? err.message : "Failed to create room.");
     }
   };
 

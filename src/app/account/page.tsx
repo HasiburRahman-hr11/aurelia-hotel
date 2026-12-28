@@ -4,6 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loader2, LogOut } from "lucide-react";
+import {
+  clientCancelBooking,
+  clientGetCurrentUser,
+  clientListMyBookings,
+  clientLogout,
+  clientUpdateProfile,
+} from "@/lib/client-store";
 import { formatCurrency } from "@/lib/pricing";
 import type { Booking, UserProfile } from "@/lib/types";
 import { Footer } from "@/components/layout/footer";
@@ -21,59 +28,50 @@ export default function AccountPage() {
   const [country, setCountry] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/auth/me").then((r) => r.json()),
-      fetch("/api/bookings").then((r) => (r.ok ? r.json() : { bookings: [] })),
-    ])
-      .then(([meData, bkData]) => {
-        if (!meData?.user) {
-          router.replace("/login");
-          return;
-        }
-        setUser(meData.user);
-        setFullName(meData.user.full_name || "");
-        setPhone(meData.user.phone || "");
-        setCountry(meData.user.country || "");
-        setBookings(bkData.bookings || []);
-      })
-      .finally(() => setLoading(false));
+    const current = clientGetCurrentUser();
+    if (!current) {
+      router.replace("/login");
+      setLoading(false);
+      return;
+    }
+    setUser(current);
+    setFullName(current.full_name || "");
+    setPhone(current.phone || "");
+    setCountry(current.country || "");
+    setBookings(clientListMyBookings());
+    setLoading(false);
   }, [router]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setMessage(null);
-    const res = await fetch("/api/auth/me", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name: fullName, phone, country }),
-    });
-    const data = await res.json();
-    if (res.ok && data.user) {
-      setUser(data.user);
+    try {
+      const updated = clientUpdateProfile({ full_name: fullName, phone, country });
+      setUser(updated);
       setMessage("Profile updated successfully.");
-    } else {
-      setMessage(data.error || "Unable to update profile.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Unable to update profile.");
     }
     setSaving(false);
   };
 
   const handleCancelRequest = async (ref: string) => {
-    const res = await fetch(`/api/bookings/${ref}/cancel`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "Guest requested cancellation via account portal" }),
-    });
-    const data = await res.json();
-    if (res.ok && data.booking) {
-      setBookings((prev) =>
-        prev.map((b) => (b.reference_code === ref ? data.booking : b))
+    try {
+      const updated = clientCancelBooking(
+        ref,
+        "Guest requested cancellation via account portal"
       );
+      setBookings((prev) =>
+        prev.map((b) => (b.reference_code === ref ? updated : b))
+      );
+    } catch {
+      // ignore invalid cancellation state
     }
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    clientLogout();
     router.push("/");
     router.refresh();
   };

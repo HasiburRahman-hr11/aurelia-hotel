@@ -1,24 +1,48 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ArrowLeft, BedDouble, Check, Eye, Maximize2, Users } from "lucide-react";
-import { getRoomBySlugOrId, listRooms } from "@/lib/db/repository";
+import { clientGetRoomBySlugOrId, clientListRooms } from "@/lib/client-store";
 import { formatCurrency } from "@/lib/pricing";
+import type { Room } from "@/lib/types";
 import { RoomGallery } from "@/components/rooms/room-gallery";
 import { Footer } from "@/components/layout/footer";
 
-export const dynamic = "force-dynamic";
+export default function RoomDetailPage() {
+  const params = useParams<{ slug: string }>();
+  const slug = params?.slug;
+  const [room, setRoom] = useState<Room | null>(null);
+  const [otherRooms, setOtherRooms] = useState<Room[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
-export default async function RoomDetailPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-  const room = await getRoomBySlugOrId(slug);
-  if (!room) notFound();
+  useEffect(() => {
+    if (!slug) return;
+    const found = clientGetRoomBySlugOrId(slug);
+    setRoom(found);
+    if (found) {
+      setOtherRooms(clientListRooms().filter((r) => r.id !== found.id).slice(0, 2));
+    }
+    setLoaded(true);
+  }, [slug]);
 
-  const allRooms = await listRooms();
-  const otherRooms = allRooms.filter((r) => r.id !== room.id).slice(0, 2);
+  if (!loaded) {
+    return <div className="min-h-screen bg-[#090909] pt-32" />;
+  }
+
+  if (!room) {
+    return (
+      <div className="min-h-screen bg-[#090909] flex items-center justify-center px-6 text-center">
+        <div className="space-y-4">
+          <h1 className="font-serif text-4xl text-[#F4F0E8]">Residence Not Found</h1>
+          <Link href="/rooms" className="btn-luxury">
+            Back to Rooms & Suites
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -33,7 +57,6 @@ export default async function RoomDetailPage({
           </Link>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-            {/* Left Gallery & Editorial */}
             <div className="lg:col-span-8 space-y-10">
               <div className="space-y-3">
                 <p className="text-[11px] uppercase tracking-[0.26em] text-[#C7A66A]">
@@ -89,7 +112,6 @@ export default async function RoomDetailPage({
               </div>
             </div>
 
-            {/* Right Sticky Reservation Panel */}
             <aside className="lg:col-span-4">
               <div className="lg:sticky lg:top-28 border border-white/15 bg-[#141414] p-7 space-y-6">
                 <div className="border-b border-white/10 pb-5">
@@ -118,7 +140,8 @@ export default async function RoomDetailPage({
                       Occupancy
                     </dt>
                     <dd className="text-[#F4F0E8]">
-                      {room.max_adults} Adults · {room.max_children} Children
+                      {room.max_adults} Adults · {room.max_children}{" "}
+                      {room.max_children === 1 ? "Child" : "Children"}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between py-2 border-b border-white/8">
@@ -149,14 +172,13 @@ export default async function RoomDetailPage({
                 </Link>
 
                 <p className="text-[11px] text-[#A7A29A] text-center leading-relaxed">
-                  Real-time database availability · Pay at Hotel or Stripe checkout ·
+                  Instant browser-stored availability · Pay at Hotel ·
                   Complimentary concierge assistance
                 </p>
               </div>
             </aside>
           </div>
 
-          {/* Other Suites */}
           {otherRooms.length > 0 && (
             <section className="mt-24 pt-16 border-t border-white/10">
               <h2 className="font-serif text-3xl text-[#F4F0E8] mb-8">

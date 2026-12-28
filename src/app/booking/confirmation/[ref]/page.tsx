@@ -1,21 +1,48 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Clock } from "lucide-react";
-import { getBookingByReference } from "@/lib/db/repository";
+import { clientGetBookingByReference } from "@/lib/client-store";
 import { formatCurrency } from "@/lib/pricing";
+import type { Booking } from "@/lib/types";
 import { ConfirmationActions } from "@/components/booking/confirmation-actions";
 import { Footer } from "@/components/layout/footer";
 
-export const dynamic = "force-dynamic";
+export default function BookingConfirmationPage() {
+  const params = useParams<{ ref: string }>();
+  const ref = params?.ref;
+  const [booking, setBooking] = useState<Booking | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
-export default async function BookingConfirmationPage({
-  params,
-}: {
-  params: Promise<{ ref: string }>;
-}) {
-  const { ref } = await params;
-  const booking = await getBookingByReference(ref);
-  if (!booking) notFound();
+  useEffect(() => {
+    if (!ref) return;
+    setBooking(clientGetBookingByReference(ref));
+    setLoaded(true);
+  }, [ref]);
+
+  if (!loaded) {
+    return <div className="min-h-screen bg-[#090909] pt-32" />;
+  }
+
+  if (!booking) {
+    return (
+      <div className="min-h-screen bg-[#090909] flex items-center justify-center px-6 text-center">
+        <div className="space-y-4">
+          <h1 className="font-serif text-4xl text-[#F4F0E8]">
+            Reservation Not Found
+          </h1>
+          <p className="text-xs text-[#A7A29A]">
+            No reservation with reference {ref} exists in this browser.
+          </p>
+          <Link href="/booking" className="btn-luxury">
+            Make a Reservation
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const isConfirmed =
     booking.status === "confirmed" ||

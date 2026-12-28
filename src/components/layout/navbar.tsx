@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, User, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AUTH_CHANGE_EVENT, clientGetCurrentUser } from "@/lib/client-store";
 
 const NAV_LINKS = [
   { label: "Discover", href: "/#experience" },
@@ -34,17 +35,17 @@ export function Navbar() {
   }, [pathname]);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/auth/me")
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active) return;
-        setIsLoggedIn(Boolean(data?.user));
-        setIsAdmin(Boolean(data?.user?.roles?.includes("admin")));
-      })
-      .catch(() => {});
+    const syncAuth = () => {
+      const user = clientGetCurrentUser();
+      setIsLoggedIn(Boolean(user));
+      setIsAdmin(Boolean(user?.roles?.includes("admin")));
+    };
+    syncAuth();
+    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
+    window.addEventListener("storage", syncAuth);
     return () => {
-      active = false;
+      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
+      window.removeEventListener("storage", syncAuth);
     };
   }, [pathname]);
 
