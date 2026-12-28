@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
-import { isSupabaseConfigured } from "@/lib/env";
+import { getSupabaseAnonKey, getSupabaseUrl, isSupabaseConfigured } from "@/lib/env";
 import {
   calculateBookingPricing,
   generateReferenceCode,
@@ -29,11 +29,56 @@ import {
 } from "./local-store";
 
 function getSupabaseAdmin() {
-  return createClient(
-    process.env.SUPABASE_URL as string,
-    process.env.SUPABASE_SERVICE_ROLE_KEY as string,
-    { auth: { persistSession: false, autoRefreshToken: false } }
-  );
+  const url = getSupabaseUrl();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error("Supabase server credentials are not configured.");
+  }
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function getSupabasePublic() {
+  const url = getSupabaseUrl();
+  const key = getSupabaseAnonKey();
+  if (!url || !key) {
+    throw new Error("Supabase URL and anon key are not configured.");
+  }
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function getSupabaseUserProfile(userId: string): Promise<UserProfile | null> {
+  const supabase = getSupabaseAdmin();
+  const [{ data: profile, error: profileError }, { data: roleRows, error: rolesError }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id,email,full_name,phone,country,created_at")
+        .eq("id", userId)
+        .maybeSingle(),
+      supabase.from("user_roles").select("role").eq("user_id", userId),
+    ]);
+
+  if (profileError) throw new Error(profileError.message);
+  if (rolesError) throw new Error(rolesError.message);
+  if (!profile) return null;
+
+  const roles = (roleRows || [])
+    .map((row) => row.role)
+    .filter((role): role is "guest" | "admin" => role === "guest" || role === "admin");
+
+  return {
+    id: profile.id,
+    email: profile.email,
+    full_name: profile.full_name || "",
+    phone: profile.phone || "",
+    country: profile.country || "",
+    roles,
+    created_at: profile.created_at,
+  };
 }
 
 // =====================================================================
@@ -526,13 +571,28 @@ export async function processStripeWebhookIdempotent(params: {
 }
 
 // =====================================================================
-// AUTH & USERS (LOCAL DEV PERSISTENT AUTH)
+// AUTH & USERS (SUPABASE AUTH IN PRODUCTION, LOCAL STORE IN DEVELOPMENT)
 // =====================================================================
 
 export async function authenticateUser(
   email: string,
   password: string
 ): Promise<UserProfile | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabasePublic();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error || !data.user) return null;
+
+    const profile = await getSupabaseUserProfile(data.user.id);
+    if (!profile) {
+      throw new Error("Your account profile is missing. Please contact the hotel administrator.");
+    }
+    return profile;
+  }
+
   const db = readLocalDb();
   const normalized = email.trim().toLowerCase();
   const user = db.users.find((u) => u.email.toLowerCase() === normalized);
@@ -548,6 +608,58 @@ export async function registerUser(input: {
   phone?: string;
   country?: string;
 }): Promise<UserProfile> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const normalized = input.email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: normalized,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: input.full_name.trim(),
+        phone: input.phone?.trim() || "",
+        country: input.country?.trim() || "",
+      },
+    });
+
+    if (error) {
+      if (error.message.toLowerCase().includes("already")) {
+        throw new Error("An account with this email already exists.");
+      }
+      throw new Error(error.message);
+    }
+    if (!data.user) throw new Error("Supabase did not return the newly created user.");
+
+    const userId = data.user.id;
+    const profilePayload = {
+      id: userId,
+      email: normalized,
+      full_name: input.full_name.trim(),
+      phone: input.phone?.trim() || "",
+      country: input.country?.trim() || "",
+    };
+
+    const { error: profileError } = await supabase
+      .from("profiles")
+      .upsert(profilePayload, { onConflict: "id" });
+    if (profileError) {
+      await supabase.auth.admin.deleteUser(userId);
+      throw new Error(profileError.message);
+    }
+
+    const { error: roleError } = await supabase
+      .from("user_roles")
+      .upsert({ user_id: userId, role: "guest" }, { onConflict: "user_id,role" });
+    if (roleError) {
+      await supabase.auth.admin.deleteUser(userId);
+      throw new Error(roleError.message);
+    }
+
+    const profile = await getSupabaseUserProfile(userId);
+    if (!profile) throw new Error("Account created, but its profile could not be loaded.");
+    return profile;
+  }
+
   return withLocalTransaction((db) => {
     const normalized = input.email.trim().toLowerCase();
     if (db.users.some((u) => u.email.toLowerCase() === normalized)) {
@@ -571,15 +683,163 @@ export async function registerUser(input: {
 export async function getUserProfileById(
   userId: string
 ): Promise<UserProfile | null> {
+  if (isSupabaseConfigured()) return getSupabaseUserProfile(userId);
+
   const db = readLocalDb();
   const user = db.users.find((u) => u.id === userId);
   return user ? toPublicProfile(user) : null;
+}
+
+export interface GuestSummary {
+  email: string;
+  full_name: string;
+  phone: string;
+  country: string;
+  bookings_count: number;
+  total_spent: number;
+  last_stay: string;
+}
+
+export async function listGuestsSummary(): Promise<GuestSummary[]> {
+  const guests = new Map<string, GuestSummary>();
+
+  const addGuest = (guest: {
+    email: string;
+    full_name?: string | null;
+    phone?: string | null;
+    country?: string | null;
+    check_out?: string | null;
+    total_amount?: number | string | null;
+    status?: string | null;
+  }) => {
+    const email = guest.email.trim().toLowerCase();
+    if (!email) return;
+
+    const existing = guests.get(email) || {
+      email,
+      full_name: guest.full_name || "",
+      phone: guest.phone || "",
+      country: guest.country || "",
+      bookings_count: 0,
+      total_spent: 0,
+      last_stay: "—",
+    };
+
+    if (!existing.full_name && guest.full_name)
+      existing.full_name = guest.full_name;
+
+    if (!existing.phone && guest.phone)
+      existing.phone = guest.phone;
+
+    if (!existing.country && guest.country)
+      existing.country = guest.country;
+
+    if (guest.check_out) {
+      existing.bookings_count += 1;
+
+      if (guest.status !== "cancelled") {
+        existing.total_spent += Number(guest.total_amount || 0);
+      }
+
+      if (
+        existing.last_stay === "—" ||
+        guest.check_out > existing.last_stay
+      ) {
+        existing.last_stay = guest.check_out;
+      }
+    }
+
+    guests.set(email, existing);
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+
+    const [
+      { data: profiles, error: profilesError },
+      { data: bookingGuests, error: bookingsError },
+    ] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("email,full_name,phone,country")
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("booking_guests")
+        .select(
+          "email,full_name,phone,country,booking:bookings(check_out,total_amount,status)"
+        )
+        .eq("is_primary", true),
+    ]);
+
+    if (profilesError) throw new Error(profilesError.message);
+    if (bookingsError) throw new Error(bookingsError.message);
+
+    for (const profile of profiles || []) {
+      addGuest(profile);
+    }
+
+    for (const row of bookingGuests || []) {
+      const booking = row.booking as unknown as {
+        check_out?: string;
+        total_amount?: number | string;
+        status?: string;
+      } | null;
+
+      addGuest({
+        email: row.email,
+        full_name: row.full_name,
+        phone: row.phone,
+        country: row.country,
+        check_out: booking?.check_out,
+        total_amount: booking?.total_amount,
+        status: booking?.status,
+      });
+    }
+  } else {
+    const db = readLocalDb();
+
+    for (const user of db.users) {
+      addGuest(user);
+    }
+
+    for (const booking of db.bookings) {
+      addGuest({
+        email: booking.guest.email,
+        full_name: booking.guest.full_name,
+        phone: booking.guest.phone,
+        country: booking.guest.country,
+        check_out: booking.check_out,
+        total_amount: booking.total_amount,
+        status: booking.status,
+      });
+    }
+  }
+
+  return [...guests.values()].sort((a, b) =>
+    a.full_name.localeCompare(b.full_name)
+  );
 }
 
 export async function updateUserProfileById(
   userId: string,
   patch: { full_name: string; phone: string; country: string }
 ): Promise<UserProfile | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase
+      .from("profiles")
+      .update({
+        full_name: patch.full_name,
+        phone: patch.phone,
+        country: patch.country,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId);
+    if (error) throw new Error(error.message);
+    return getSupabaseUserProfile(userId);
+  }
+
   return withLocalTransaction((db) => {
     const user = db.users.find((u) => u.id === userId);
     if (!user) return null;
@@ -588,55 +848,6 @@ export async function updateUserProfileById(
     user.country = patch.country;
     return toPublicProfile(user);
   });
-}
-
-export async function listGuestsSummary(): Promise<
-  Array<{
-    email: string;
-    full_name: string;
-    phone: string;
-    country: string;
-    bookings_count: number;
-    total_spent: number;
-    last_stay: string;
-  }>
-> {
-  const db = readLocalDb();
-  const map = new Map<
-    string,
-    {
-      email: string;
-      full_name: string;
-      phone: string;
-      country: string;
-      bookings_count: number;
-      total_spent: number;
-      last_stay: string;
-    }
-  >();
-
-  for (const b of db.bookings) {
-    const key = b.guest.email.toLowerCase();
-    const existing = map.get(key);
-    const spent = b.status === "cancelled" ? 0 : b.total_amount;
-    if (existing) {
-      existing.bookings_count += 1;
-      existing.total_spent += spent;
-      if (b.check_in > existing.last_stay) existing.last_stay = b.check_in;
-    } else {
-      map.set(key, {
-        email: b.guest.email,
-        full_name: b.guest.full_name,
-        phone: b.guest.phone,
-        country: b.guest.country,
-        bookings_count: 1,
-        total_spent: spent,
-        last_stay: b.check_in,
-      });
-    }
-  }
-
-  return Array.from(map.values()).sort((a, b) => b.total_spent - a.total_spent);
 }
 
 // =====================================================================
