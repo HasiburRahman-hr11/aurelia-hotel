@@ -1,0 +1,189 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #090909;
+  --surface: #141414;
+  --surface-elevated: #1c1b19;
+  --text-primary: #f4f0e8;
+  --text-secondary: #a7a29a;
+  --accent: #c7a66a;
+  --accent-muted: #9b7e4c;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --danger: #b85c5c;
+  --success: #6f9c7a;
+}
+
+@theme inline {
+  --color-obsidian: #090909;
+  --color-charcoal: #141414;
+  --color-surface-elevated: #1c1b19;
+  --color-ivory: #f4f0e8;
+  --color-stone: #a7a29a;
+  --color-champagne: #c7a66a;
+  --color-champagne-dark: #9b7e4c;
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  scroll-behavior: smooth;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: rgba(199, 166, 106, 0.28);
+  color: #f4f0e8;
+}
+
+/* Editorial hairlines and utility styles */
+.hairline-t {
+  border-top: 1px solid var(--border);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--border);
+}
+
+.hairline-box {
+  border: 1px solid var(--border);
+}
+
+@layer components {
+  .btn-luxury {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    background-color: var(--accent);
+    color: #090909;
+    padding: 0.85rem 1.75rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    border: 1px solid var(--accent);
+    transition: background-color 0.25s ease, color 0.25s ease, transform 0.25s ease;
+    cursor: pointer;
+  }
+
+  .btn-luxury:hover:not(:disabled) {
+    background-color: #d6b981;
+    border-color: #d6b981;
+  }
+
+  .btn-luxury:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost-luxury {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    background-color: transparent;
+    color: var(--text-primary);
+    padding: 0.85rem 1.75rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
+    transition: border-color 0.25s ease, color 0.25s ease, background-color 0.25s ease;
+    cursor: pointer;
+  }
+
+  .btn-ghost-luxury:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+    background-color: rgba(199, 166, 106, 0.06);
+  }
+
+  .input-luxury {
+    width: 100%;
+    background-color: #0f0f0e;
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: 0.8rem 0.95rem;
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .input-luxury:focus {
+    border-color: var(--accent);
+    background-color: #141311;
+  }
+
+  .input-luxury::placeholder {
+    color: rgba(167, 162, 154, 0.55);
+  }
+
+  .label-luxury {
+    display: block;
+    font-size: 0.68rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    margin-bottom: 0.45rem;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090909;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c2924;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c7a66a;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Print styles for booking confirmation */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-card {
+    border: 1px solid #d4d4d4 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+}
